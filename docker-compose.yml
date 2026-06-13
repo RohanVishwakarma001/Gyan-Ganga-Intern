@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: gyanganga-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gyanganga
+      POSTGRES_PASSWORD: gyanganga
+      POSTGRES_DB: gyanganga
+    ports:
+      - "5432:5432"
+    volumes:
+      - gyanganga_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gyanganga"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  gyanganga_pgdata:

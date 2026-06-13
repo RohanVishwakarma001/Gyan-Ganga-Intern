@@ -1,0 +1,205 @@
+// GYAN GANGA — PostgreSQL schema (blueprint §10)
+// Deeply relational: payments belong to enrolments, applications belong to a user + project,
+// and quotas depend on counting related rows. Constraints + transactions prevent
+// double-charging and over-quota applications.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  student
+  admin
+  super_admin
+}
+
+enum AppStatus {
+  applied
+  under_review
+  approved
+  rejected
+}
+
+enum EnrolmentStatus {
+  pending
+  paid
+  cancelled
+}
+
+enum PaymentStatus {
+  created
+  paid
+  failed
+  refunded
+}
+
+enum ProjectStatus {
+  draft
+  published
+  archived
+}
+
+enum DocType {
+  offer
+  certificate
+}
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(student)
+  isVerified   Boolean  @default(false)
+  phone        String?
+  createdAt    DateTime @default(now())
+
+  // email verification + password reset
+  verifyToken    String?
+  resetToken     String?
+  resetTokenExp  DateTime?
+
+  profile         Profile?
+  enrolments      Enrolment[]
+  applications    Application[]
+  documents       Document[]
+  notifications   Notification[]
+  resumeReviews   ResumeReview[]
+  linkedinReviews LinkedinReview[]
+  projectsCreated Project[]        @relation("ProjectAuthor")
+}
+
+model Profile {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String   @unique
+  college   String?
+  course    String?
+  gradYear  Int?
+  skills    String[]
+  resumeUrl String?
+  links     Json?
+}
+
+model InternshipPlan {
+  id               String      @id @default(cuid())
+  durationMonths   Int         @unique
+  name             String
+  price            Int // in paise (INR * 100)
+  applicationQuota Int
+  perks            String[]
+  popular          Boolean     @default(false)
+  enrolments       Enrolment[]
+}
+
+model Enrolment {
+  id               String          @id @default(cuid())
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId           String
+  plan             InternshipPlan  @relation(fields: [planId], references: [id])
+  planId           String
+  status           EnrolmentStatus @default(pending)
+  durationMonths   Int
+  price            Int
+  applicationQuota Int
+  startsAt         DateTime?
+  endsAt           DateTime?
+  createdAt        DateTime        @default(now())
+
+  payment      Payment?
+  applications Application[]
+}
+
+model Payment {
+  id                String        @id @default(cuid())
+  enrolment         Enrolment     @relation(fields: [enrolmentId], references: [id], onDelete: Cascade)
+  enrolmentId       String        @unique
+  razorpayOrderId   String        @unique
+  razorpayPaymentId String?
+  signature         String?
+  amount            Int
+  currency          String        @default("INR")
+  status            PaymentStatus @default(created)
+  createdAt         DateTime      @default(now())
+}
+
+model Project {
+  id            String        @id @default(cuid())
+  author        User          @relation("ProjectAuthor", fields: [createdById], references: [id])
+  createdById   String
+  title         String
+  summary       String
+  description   String
+  coverUrl      String?
+  techStack     String[]
+  difficulty    String        @default("Intermediate")
+  seats         Int           @default(10)
+  eligibleTiers Int[] // which plan durations may apply, e.g. [1,2,3]
+  status        ProjectStatus @default(draft)
+  createdAt     DateTime      @default(now())
+
+  applications Application[]
+}
+
+model Application {
+  id          String    @id @default(cuid())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  projectId   String
+  enrolment   Enrolment @relation(fields: [enrolmentId], references: [id])
+  enrolmentId String
+  resumeUrl   String
+  details     Json
+  status      AppStatus @default(applied)
+  adminNote   String?
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([userId, projectId]) // no duplicate application to the same project
+}
+
+model Document {
+  id       String   @id @default(cuid())
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId   String
+  type     DocType
+  fileUrl  String
+  meta     Json?
+  issuedAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  type      String
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model ResumeReview {
+  id          String   @id @default(cuid())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  input       Json
+  atsScore    Int
+  suggestions Json
+  createdAt   DateTime @default(now())
+}
+
+model LinkedinReview {
+  id          String   @id @default(cuid())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId      String
+  input       Json
+  score       Int
+  suggestions Json
+  createdAt   DateTime @default(now())
+}
